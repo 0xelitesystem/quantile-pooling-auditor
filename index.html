@@ -1,0 +1,1074 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quantile pooling auditor</title>
+<meta name="description" content="Paste raw latency samples from two or more shards. Computes the pooled p95 once on all samples, then shows the signed error of the mean of shard p95s and the traffic-weighted mean of shard p95s. Runs entirely in your browser.">
+<link rel="canonical" href="https://0xelitesystem.github.io/quantile-pooling-auditor/">
+<meta property="og:title" content="Quantile pooling auditor">
+<meta property="og:description" content="Averaging your shards' p95 values does not give you the fleet p95. Paste the raw samples and see the signed error of both common shortcuts against the pooled answer.">
+<meta property="og:url" content="https://0xelitesystem.github.io/quantile-pooling-auditor/">
+<meta property="og:type" content="website">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Quantile pooling auditor","applicationCategory":"DeveloperApplication","operatingSystem":"Any (browser)","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"url":"https://0xelitesystem.github.io/quantile-pooling-auditor/","author":{"@type":"Person","name":"0xelitesystem","url":"https://elitesystem.ai"}}
+</script>
+<style>
+:root{
+  color-scheme: light dark;
+  --bg:#e8ebef; --panel:#ffffff; --surface:#f2f4f7;
+  --ink:#12151a; --ink-soft:#3d4450; --accent:#2d6b00; --link:#0b4fa8;
+  --ok:#0f5c4a; --warn:#8a4d00; --err:#a82d14; --info:#0b4fa8; --num:#5b21b6;
+  --line:#7d848d; --focus:#0b4fa8;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#0a0a0a; --panel:#161616; --surface:#202020;
+    --ink:#f5f7fa; --ink-soft:#b9bfc9; --accent:#d4ff3a; --link:#9fd0ff;
+    --ok:#7fe3c0; --warn:#ffd166; --err:#ff9f9f; --info:#9fd0ff; --num:#c9a3ff;
+    --line:#6e6e6e; --focus:#9fd0ff;
+  }
+}
+*{box-sizing:border-box}
+body{
+  margin:0; background:var(--bg); color:var(--ink);
+  font:16px/1.55 ui-sans-serif, system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+.wrap{max-width:960px; margin:0 auto; padding:28px 18px 64px}
+h1{font-size:1.7rem; line-height:1.25; margin:0 0 6px}
+h2{font-size:1.15rem; margin:30px 0 10px}
+p{margin:0 0 10px}
+a{color:var(--link)}
+a:focus-visible, button:focus-visible, input:focus-visible, textarea:focus-visible{
+  outline:3px solid var(--focus); outline-offset:2px;
+}
+.lede{color:var(--ink-soft); max-width:74ch}
+.limits{
+  background:var(--surface); border:1px solid var(--line); border-left-width:5px;
+  border-radius:6px; padding:10px 14px; margin:14px 0; color:var(--ink); max-width:78ch;
+}
+.limits p{margin:0 0 6px}
+.limits p:last-child{margin:0}
+.panel{
+  background:var(--panel); border:1px solid var(--line); border-radius:8px;
+  padding:16px; margin:0 0 18px;
+}
+.shards{display:grid; gap:14px; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr))}
+.shard label{display:block; font-weight:600; margin-bottom:4px}
+.shard .hint{display:block; font-size:.85rem; color:var(--ink-soft); margin-bottom:6px}
+textarea{
+  width:100%; min-height:130px; resize:vertical; padding:8px 10px;
+  font:13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  background:var(--surface); color:var(--ink);
+  border:1px solid var(--line); border-radius:6px;
+}
+textarea.drop{border-style:dashed; border-color:var(--focus)}
+.controls{display:flex; flex-wrap:wrap; gap:14px; align-items:flex-end; margin:0 0 16px}
+.field{display:flex; flex-direction:column; gap:4px}
+.field label, .field-legend{font-weight:600; font-size:.92rem}
+input[type=number], input[type=text]{
+  padding:7px 9px; background:var(--surface); color:var(--ink);
+  border:1px solid var(--line); border-radius:6px; font:inherit; min-width:7rem;
+}
+button{
+  font:inherit; padding:8px 14px; border-radius:6px; cursor:pointer;
+  background:var(--surface); color:var(--ink); border:1px solid var(--line);
+}
+button:hover{background:var(--bg)}
+button.primary{background:var(--accent); color:var(--panel); border-color:var(--accent); font-weight:600}
+@media (prefers-color-scheme: dark){ button.primary{color:#0a0a0a} }
+.btnrow{display:flex; flex-wrap:wrap; gap:10px; margin-top:14px}
+.btnrow.tight{margin-top:0}
+.note.spaced{margin-top:10px}
+.shard button{margin-top:8px}
+.tablewrap{overflow-x:auto; margin:12px 0}
+table{border-collapse:collapse; width:100%; min-width:520px}
+caption{text-align:left; font-weight:600; padding:0 0 8px; color:var(--ink)}
+th,td{border:1px solid var(--line); padding:8px 10px; text-align:left; vertical-align:top}
+th{background:var(--surface); font-weight:600}
+td.n{font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space:nowrap; color:var(--num)}
+td.plain{font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space:nowrap}
+tr.reference td{background:var(--surface)}
+.verdict{
+  border:1px solid var(--line); border-left-width:5px; border-radius:6px;
+  padding:12px 14px; margin:14px 0; background:var(--surface);
+}
+.verdict strong{display:block; font-size:1.05rem}
+.tone-ok{color:var(--ok)} .tone-warn{color:var(--warn)} .tone-err{color:var(--err)} .tone-info{color:var(--info)}
+.glyph{font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight:700; margin-right:6px}
+.note{color:var(--ink-soft); font-size:.92rem; max-width:78ch}
+ul.notes{margin:8px 0 0; padding-left:20px; color:var(--ink-soft)}
+ul.notes li{margin:0 0 4px}
+.err-box{
+  border:1px solid var(--err); border-left-width:5px; border-radius:6px;
+  padding:12px 14px; background:var(--surface); color:var(--err); font-weight:600;
+}
+.stats{display:grid; gap:12px; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); margin:12px 0}
+.stat{background:var(--surface); border:1px solid var(--line); border-radius:6px; padding:10px 12px}
+.stat .k{font-size:.85rem; color:var(--ink-soft); display:block}
+.stat .v{font-size:1.25rem; font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace}
+.st-list{list-style:none; margin:10px 0 0; padding:0; font-size:.92rem}
+.st-list li{padding:3px 0; border-bottom:1px solid var(--line); font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace}
+.st-list li:last-child{border-bottom:0}
+footer{margin-top:40px; padding-top:16px; border-top:1px solid var(--line); color:var(--ink-soft); font-size:.92rem}
+code{font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background:var(--surface); padding:1px 4px; border-radius:4px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>Quantile pooling auditor</h1>
+  <p class="lede">A tail latency question, answered honestly. Paste the raw samples from two or more shards. This computes the pooled quantile once on all the samples put together, then shows how far the two shortcuts people actually use, the plain mean of the per-shard quantiles and the traffic-weighted mean of the per-shard quantiles, land from that pooled answer. Every error is signed.</p>
+  <p class="lede">p95 means the 95th percentile: the value that 95 percent of your samples fall at or below. It is a property of the pooled request stream, not something you can recover by averaging per-shard summaries.</p>
+  <div class="limits">
+    <p>This fits no distribution and estimates no parameters. It sorts your numbers and reads off order statistics.</p>
+    <p>Per-shard p95 values alone are not enough to recover the pooled p95. You need the samples.</p>
+  </div>
+</header>
+
+<main>
+
+<section class="panel" aria-labelledby="h-input">
+  <h2 id="h-input">Your samples</h2>
+  <div class="controls">
+    <div class="field">
+      <label for="p-input">Quantile p (0 to 1)</label>
+      <input type="number" id="p-input" min="0" max="1" step="0.01" value="0.95">
+    </div>
+    <div class="field">
+      <label for="unit-input">Unit label (optional)</label>
+      <input type="text" id="unit-input" value="ms" maxlength="8" autocomplete="off" spellcheck="false">
+    </div>
+    <div class="field">
+      <span id="p-quick-label" class="field-legend">Quick picks</span>
+      <div class="btnrow tight" role="group" aria-labelledby="p-quick-label">
+        <button type="button" data-p="0.5">p50</button>
+        <button type="button" data-p="0.9">p90</button>
+        <button type="button" data-p="0.95">p95</button>
+        <button type="button" data-p="0.99">p99</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="shards" id="shards"></div>
+
+  <div class="btnrow">
+    <button type="button" id="add-shard">Add a shard</button>
+    <button type="button" id="clear-all">Clear and paste your own</button>
+    <button type="button" id="load-example">Load the worked example</button>
+  </div>
+  <p class="note spaced">Separate numbers with spaces, commas, semicolons, tabs or newlines. Negative and zero values are legal. You can also drop a plain text file onto a shard box.</p>
+</section>
+
+<section class="panel" aria-labelledby="h-results">
+  <h2 id="h-results">Result</h2>
+  <div id="results" aria-live="polite" aria-atomic="true"></div>
+</section>
+
+<section class="panel" aria-labelledby="h-how">
+  <h2 id="h-how">How it computes</h2>
+  <p>Quantiles use the type 7 definition, the default in NumPy's <code>percentile</code> and the same one Excel's <code>PERCENTILE.INC</code> uses. For a sorted sample of n values and p in [0, 1], let h = (n - 1)p, take lo = floor(h), and return xs[lo] + (h - lo) x (xs[lo+1] - xs[lo]), clamping lo+1 to the last index. Nothing is rounded and no other quantile type is offered.</p>
+  <p>The pooled value is that same function applied once to every sample from every shard concatenated. The unweighted estimate is the plain mean of the per-shard quantiles. The traffic-weighted estimate weights each shard's quantile by that shard's sample count. Signed error is 100 x (estimate - pooled) / |pooled|, divided by the size of the pooled value so that a negative pooled value cannot flip the sign, and the word "overstates" or "understates" is chosen from the sign of that number at run time.</p>
+  <p><strong>When the naive answer is exactly right, and the limit of that claim.</strong> For <em>population</em> quantiles the argument is clean: if every component CDF equals p at x, then every convex mixture of them equals p at x, so if every shard's population quantile is x the pooled population quantile is x too and the mean of the shard quantiles is exact, for any shard shapes and any mixing weights. That argument does not carry over to the finite-sample type 7 quantile this page actually computes, because an interpolated order statistic is not a CDF inverse. Two shards can return a bit-identical p95 and still pool to a different one. Hand-checkable counterexample at p = 0.9: shard A is 0 1 3 3 4 and shard B is 2 2 3 3 4, both p90 are 3.60 so the spread is exactly zero, and the pooled p90 over all ten samples is 4.00, so the mean of the shard quantiles is off by -10.00 percent. The self test asserts that case. So read the spread as a hint about how close the shards are, and read the signed error above it as the answer.</p>
+  <p class="note">A KS test is deliberately not used here; at n=10000 it rejects homogeneity on shards whose mean-of-p95 error is 0.02 percent.</p>
+</section>
+
+<section class="panel" aria-labelledby="h-selftest">
+  <h2 id="h-selftest">Self test</h2>
+  <p class="note">Runs the shipped math against fixtures you can check by hand, including a positive control that is designed to fail. If the control ever reports a pass, the test harness itself is broken and nothing below it should be trusted.</p>
+  <div class="btnrow"><button type="button" id="run-selftest" class="primary">Run self test</button></div>
+  <div id="selftest-out" aria-live="polite"></div>
+</section>
+
+</main>
+
+<footer>
+  <p>Everything runs in this page. It makes no network request of any kind, sets no cookie, and your samples never leave the browser. Single file, MIT licensed.</p>
+  <p>This tool is independent and unaffiliated with Prometheus, NumPy, Microsoft, or any observability vendor. Product names are used only to identify the quantile definitions and built-ins being described.</p>
+  <p><a href="https://github.com/0xelitesystem/quantile-pooling-auditor">Source on GitHub</a> . <a href="https://elitesystem.ai">elitesystem.ai</a></p>
+</footer>
+
+</div>
+
+<script>
+"use strict";
+// ==== CORE START ====
+// Pure computation and the self test. No DOM access below this line until CORE END.
+
+var MAX_SAMPLES = 2000000;
+var MAX_CHARS = 24000000;
+var EMSPACE = " ";
+
+// Only a plain decimal or scientific literal is accepted. Hex, Infinity and NaN
+// are refused by name rather than coerced, so the page never guesses.
+var NUMERIC_RE = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
+
+function shardName(i){
+  // A, B, ... Z, then AA, AB and so on.
+  var s = "";
+  i = i + 1;
+  while (i > 0){
+    var r = (i - 1) % 26;
+    s = String.fromCharCode(65 + r) + s;
+    i = Math.floor((i - 1) / 26);
+  }
+  return "Shard " + s;
+}
+
+// Allocates the DOM id for a shard box. Monotonic on purpose: deriving the id
+// from the live child count reuses an id after a middle shard is removed, which
+// leaves two labels pointing at one textarea and one textarea with no reachable
+// label. The self test asserts an add, add, add, add, remove, add sequence.
+function makeIdAllocator(prefix){
+  var next = 0;
+  return function(){ return prefix + (next++); };
+}
+
+function tokenise(text){
+  if (typeof text !== "string") return [];
+  var raw = text.split(/[\s,;]+/);
+  var out = [];
+  for (var i = 0; i < raw.length; i++){
+    if (raw[i].length > 0) out.push(raw[i]);
+  }
+  return out;
+}
+
+function parseShard(text, label){
+  var tokens = tokenise(text);
+  var values = new Array(tokens.length);
+  for (var i = 0; i < tokens.length; i++){
+    var tok = tokens[i];
+    if (!NUMERIC_RE.test(tok)){
+      var shown = tok.length > 40 ? tok.slice(0, 40) + "..." : tok;
+      return {ok:false, message: label + ", token " + (i + 1) + ": '" + shown + "' is not a number."};
+    }
+    var n = Number(tok);
+    if (!Number.isFinite(n)){
+      var shown2 = tok.length > 40 ? tok.slice(0, 40) + "..." : tok;
+      return {ok:false, message: label + ", token " + (i + 1) + ": '" + shown2 + "' is not a finite number."};
+    }
+    values[i] = n;
+  }
+  return {ok:true, values:values};
+}
+
+// numeric comparator is required; the default comparator is lexicographic and
+// would sort [9, 10, 100, 2] as 10, 100, 2, 9 and silently corrupt every quantile.
+function sortAsc(xs){
+  return xs.slice().sort(function(a, b){ return a - b; });
+}
+
+// Type 7 quantile, matching NumPy's default and Excel PERCENTILE.INC.
+// xs must already be sorted ascending by sortAsc.
+function quantile7(xs, p){
+  var n = xs.length;
+  if (n === 0) return null;
+  if (n === 1) return xs[0];
+  var h = (n - 1) * p;
+  var lo = Math.floor(h);
+  var hi = Math.min(lo + 1, n - 1);
+  return xs[lo] + (h - lo) * (xs[hi] - xs[lo]);
+}
+
+function validateP(p){
+  if (typeof p !== "number" || !Number.isFinite(p)) return {ok:false, message:"p must be between 0 and 1."};
+  if (p < 0 || p > 1) return {ok:false, message:"p must be between 0 and 1."};
+  return {ok:true, p:p};
+}
+
+function checkSampleCap(total, cap){
+  if (total > cap){
+    return {ok:false, message:"Too many samples to sort in the browser. Trim the input. Cap is " + cap + " samples, this input has " + total + "."};
+  }
+  return {ok:true};
+}
+
+// A non-finite error has no direction. Falling through to "is exact" here is how
+// a NaN would get reported as a correct answer, so it is named instead.
+function direction(err){
+  if (!Number.isFinite(err)) return "cannot be determined";
+  if (err > 0) return "overstates";
+  if (err < 0) return "understates";
+  return "is exact";
+}
+
+// Homogeneity readout. A KS test is deliberately not used here; at n=10000 it
+// rejects homogeneity on shards whose mean-of-p95 error is 0.02 percent. The two
+// quantities below, the signed error of the unweighted mean and the spread of the
+// per-shard quantiles, are what actually govern the size of the mistake.
+// The 5 percent band is scale free, so it only means anything when errU is a
+// percentage. When the pooled quantile is exactly zero there is no percentage,
+// only a raw difference in the user's unit, and no band applies to that: a
+// difference of 4.75 is trivial in nanoseconds and enormous in seconds. That
+// branch therefore refuses to judge instead of falling through to "fine here".
+function homogeneity(errU, relative){
+  if (!Number.isFinite(errU)){
+    return {level:"warn", glyph:"[!]", text:"the error could not be computed on this input", detail:"one of the quantities involved is not a finite number, so no judgement is offered"};
+  }
+  if (!relative){
+    return {level:"warn", glyph:"[!]", text:"percentage error is undefined here, because the pooled quantile is exactly zero", detail:"the unweighted mean differs from the pooled quantile by " + fmtSigned(errU) + " in your unit, and a percentage band cannot judge a raw difference"};
+  }
+  if (Math.abs(errU) < 5){
+    return {level:"ok", glyph:"[ok]", text:"the naive answer is fine here", detail:"the unweighted mean is off by " + fmtSigned(errU) + " percent, under the 5 percent band"};
+  }
+  return {level:"warn", glyph:"[!]", text:"the naive answer is off by " + fmtSigned(errU) + " percent", detail:"the unweighted mean of the shard quantiles " + direction(errU) + " the pooled quantile"};
+}
+
+function fmtSigned(v){
+  if (!Number.isFinite(v)) return EMSPACE;
+  var sign = v > 0 ? "+" : (v < 0 ? "-" : "");
+  return sign + Math.abs(v).toFixed(2);
+}
+
+function fmtNum(v){
+  if (v === null || !Number.isFinite(v)) return EMSPACE;
+  var a = Math.abs(v);
+  if (a !== 0 && a < 0.01) return v.toPrecision(3);
+  return v.toFixed(2);
+}
+
+function speakSigned(v, unitWord){
+  if (!Number.isFinite(v)) return "no value";
+  var word = v > 0 ? "plus " : (v < 0 ? "minus " : "");
+  return word + Math.abs(v).toFixed(2) + " " + unitWord;
+}
+
+// shards: array of {label, text}. Returns either a refusal with a named message,
+// or the full comparison. It never returns a partial or guessed result.
+function analyse(shards, p, cap, charCap){
+  var limit = (cap === undefined) ? MAX_SAMPLES : cap;
+  var charLimit = (charCap === undefined) ? MAX_CHARS : charCap;
+  var pv = validateP(p);
+  if (!pv.ok) return {ok:false, message:pv.message};
+
+  var chars = 0;
+  for (var i = 0; i < shards.length; i++){
+    chars += (shards[i].text || "").length;
+    if (chars > charLimit){
+      return {ok:false, message:"Too many samples to sort in the browser. Trim the input."};
+    }
+  }
+
+  var filled = [];
+  var empty = [];
+  for (var j = 0; j < shards.length; j++){
+    if (tokenise(shards[j].text).length === 0) empty.push(shards[j].label);
+    else filled.push(shards[j]);
+  }
+  if (filled.length === 0) return {ok:false, kind:"idle", message:"Paste at least two shards of raw samples."};
+  if (filled.length === 1) return {ok:false, kind:"idle", message:"One shard is not a pooling question. Add a second shard."};
+  if (empty.length > 0){
+    return {ok:false, message:empty.join(" and ") + (empty.length === 1 ? " is empty." : " are empty.") + " Paste samples into it or remove it."};
+  }
+
+  var parsed = [];
+  var total = 0;
+  for (var k = 0; k < shards.length; k++){
+    var r = parseShard(shards[k].text, shards[k].label);
+    if (!r.ok) return {ok:false, message:r.message};
+    total += r.values.length;
+    var capCheck = checkSampleCap(total, limit);
+    if (!capCheck.ok) return {ok:false, message:capCheck.message};
+    parsed.push({label:shards[k].label, values:r.values});
+  }
+
+  var per = [];
+  var all = [];
+  var singles = [];
+  for (var m = 0; m < parsed.length; m++){
+    var vals = parsed[m].values;
+    for (var v = 0; v < vals.length; v++) all.push(vals[v]);
+    var qv = quantile7(sortAsc(vals), p);
+    if (vals.length === 1) singles.push(parsed[m].label);
+    per.push({label:parsed[m].label, n:vals.length, q:qv});
+  }
+
+  var pooled = quantile7(sortAsc(all), p);
+  // Running means, not sum-then-divide. Summing first overflows to Infinity on
+  // magnitudes whose mean is perfectly representable, for example two shards of
+  // 1e308, and the page would then render a blank cell under a confident verdict.
+  var meanQ = 0, sumN = 0, meanNQ = 0;
+  for (var a = 0; a < per.length; a++){
+    meanQ += (per[a].q - meanQ) / (a + 1);
+    sumN += per[a].n;
+  }
+  var seenN = 0;
+  for (var w = 0; w < per.length; w++){
+    seenN += per[w].n;
+    meanNQ += (per[w].q - meanNQ) * (per[w].n / seenN);
+  }
+  var unweighted = meanQ;
+  var weighted = meanNQ;
+  for (var b = 0; b < per.length; b++) per[b].share = per[b].n / sumN;
+
+  // Divide by the MAGNITUDE of the pooled quantile, never by its signed value.
+  // Negative samples are legal, and dividing by a negative pooled value would flip
+  // the sign of the percentage, so direction() would print "overstates" for an
+  // estimate that sits below the reference. With |pooled| the sign of each error
+  // is the sign of (estimate - pooled) for every sign of pooled.
+  var relative = pooled !== 0;
+  var errU = relative ? 100 * (unweighted - pooled) / Math.abs(pooled) : unweighted - pooled;
+  var errW = relative ? 100 * (weighted - pooled) / Math.abs(pooled) : weighted - pooled;
+
+  // FAIL CLOSED. If any headline quantity is not finite, refuse by name rather
+  // than rendering em spaces under a confident sentence.
+  if (!Number.isFinite(pooled) || !Number.isFinite(unweighted) || !Number.isFinite(weighted) ||
+      !Number.isFinite(errU) || !Number.isFinite(errW)){
+    return {ok:false, message:"One of these quantities leaves double precision, so no answer can be reported: the pooled quantile, one of the two means, or the percentage error between them. Rescale your samples, for example report seconds rather than nanoseconds, and paste again."};
+  }
+
+  var qs = per.map(function(x){ return x.q; });
+  var spread = Math.max.apply(null, qs) - Math.min.apply(null, qs);
+
+  var ratio = null;
+  var ratioNote = "";
+  if (errU === 0){
+    ratioNote = "the unweighted mean is exact here, so there is no error to divide by and the ratio is suppressed";
+  } else {
+    ratio = Math.abs(errW) / Math.abs(errU);
+  }
+
+  return {
+    ok:true, p:p, relative:relative, per:per, totalN:sumN,
+    pooled:pooled, unweighted:unweighted, weighted:weighted,
+    errU:errU, errW:errW, dirU:direction(errU), dirW:direction(errW),
+    ratio:ratio, ratioNote:ratioNote, spread:spread, singles:singles,
+    homogeneity:homogeneity(errU, relative)
+  };
+}
+
+function verdictText(res){
+  if (res.ratio === null) return "The unweighted mean of the shard quantiles is exact here, so the traffic-weighted correction has nothing to correct.";
+  if (!Number.isFinite(res.ratio)) return "The ratio of the two errors is not a finite number on this input, so no comparison is offered.";
+  if (res.ratio > 1.005){
+    return "The traffic-weighted correction is " + res.ratio.toFixed(2) + " times further from the truth than the unweighted mean it replaces.";
+  }
+  if (res.ratio < 0.995){
+    return "The traffic-weighted correction is " + res.ratio.toFixed(2) + " times as far from the truth as the unweighted mean, so on this input it helps.";
+  }
+  return "Both estimators are about equally far from the truth on this input.";
+}
+
+function pLabel(p){
+  var pct = p * 100;
+  var s = (Math.round(pct * 100) / 100).toString();
+  return "p" + s;
+}
+
+// ---- self test ----------------------------------------------------------
+// Every fixture below is hand checkable. The final case is a POSITIVE CONTROL
+// that is designed to fail, so a run that silently stops short is detectable.
+function runSelfTest(){
+  var cases = [];
+  function near(name, actual, expected, eps){
+    var tol = (eps === undefined) ? 1e-9 : eps;
+    var ok = Number.isFinite(actual) && Number.isFinite(expected) && Math.abs(actual - expected) <= tol;
+    cases.push({name:name, ok:ok, actual:String(actual), expected:String(expected), control:false});
+  }
+  function same(name, actual, expected){
+    cases.push({name:name, ok:actual === expected, actual:String(actual), expected:String(expected), control:false});
+  }
+  function truthy(name, actual){
+    cases.push({name:name, ok:actual === true, actual:String(actual), expected:"true", control:false});
+  }
+
+  // 1. type 7 definition, hand checkable
+  near("type 7: q([5], 0.95) is the single sample", quantile7(sortAsc([5]), 0.95), 5);
+  near("type 7: q([1,2], 0.95), h = 1 x 0.95 = 0.95", quantile7(sortAsc([1, 2]), 0.95), 1.95);
+  near("type 7: q([1,2,3,4], 0.5) is the midpoint", quantile7(sortAsc([1, 2, 3, 4]), 0.5), 2.5);
+  near("type 7: q(xs, 0) is the minimum", quantile7(sortAsc([7, 3, 9]), 0), 3);
+  near("type 7: q(xs, 1) is the maximum", quantile7(sortAsc([7, 3, 9]), 1), 9);
+
+  // 2. numeric comparator trap
+  near("numeric comparator: q([9,10,100,2], 0.95) = 86.5", quantile7(sortAsc([9, 10, 100, 2]), 0.95), 86.5, 1e-9);
+  // The bare .sort() below is deliberate. It is the trap being demonstrated:
+  // the default comparator is lexicographic and would sort [9, 10, 100, 2] as
+  // 10, 100, 2, 9 and silently corrupt every quantile. Every real sort in this
+  // file goes through sortAsc, which passes an explicit numeric comparator.
+  same("lexicographic order really is 10,100,2,9",
+    ["9", "10", "100", "2"].sort().join(","), "10,100,2,9");
+
+  // 3. headline receipt, 90/10, understating. 18 samples 40..74 step 2, plus 900 and 1000.
+  var aText = "40 42 44 46 48 50 52 54 56 58 60 62 64 66 68 70 72 74";
+  var r1 = analyse([{label:"Shard A", text:aText}, {label:"Shard B", text:"900 1000"}], 0.95);
+  truthy("receipt 1 analyses cleanly", r1.ok === true);
+  near("receipt 1: shard A p95 = 72.30", r1.per[0].q, 72.3, 1e-9);
+  near("receipt 1: shard B p95 = 995.00", r1.per[1].q, 995, 1e-9);
+  near("receipt 1: pooled p95 = 905.00", r1.pooled, 905, 1e-9);
+  near("receipt 1: spread of shard p95s = 922.70", r1.spread, 922.7, 1e-9);
+  near("receipt 1: unweighted mean = 533.65", r1.unweighted, 533.65, 1e-9);
+  near("receipt 1: traffic-weighted mean = 164.57", r1.weighted, 164.57, 1e-9);
+  same("receipt 1: unweighted signed error = -41.03", fmtSigned(r1.errU), "-41.03");
+  same("receipt 1: traffic-weighted signed error = -81.82", fmtSigned(r1.errW), "-81.82");
+  same("receipt 1: both estimators understate", r1.dirU + "/" + r1.dirW, "understates/understates");
+  same("receipt 1: ratio = 1.99", r1.ratio.toFixed(2), "1.99");
+  same("receipt 1: shard A traffic share = 0.9", String(r1.per[0].share), "0.9");
+
+  // 4. sign flip receipt, 96/4, overstating. 96 samples 100.0..147.5 step 0.5, plus four slow ones.
+  var a2 = [];
+  for (var i = 0; i < 96; i++) a2.push(100 + i * 0.5);
+  var r2 = analyse([{label:"Shard A", text:a2.join(" ")}, {label:"Shard B", text:"4000 4200 4400 4600"}], 0.95);
+  truthy("receipt 2 analyses cleanly", r2.ok === true);
+  near("receipt 2: shard A p95 = 145.1250", r2.per[0].q, 145.125, 1e-9);
+  near("receipt 2: shard B p95 = 4570.00", r2.per[1].q, 4570, 1e-9);
+  near("receipt 2: pooled p95 = 147.0250", r2.pooled, 147.025, 1e-9);
+  near("receipt 2: unweighted mean = 2357.5625", r2.unweighted, 2357.5625, 1e-9);
+  same("receipt 2: unweighted signed error = +1503.51", fmtSigned(r2.errU), "+1503.51");
+  near("receipt 2: traffic-weighted mean = 322.12", r2.weighted, 322.12, 1e-9);
+  same("receipt 2: traffic-weighted signed error = +119.09", fmtSigned(r2.errW), "+119.09");
+  same("receipt 2: both estimators overstate", r2.dirU + "/" + r2.dirW, "overstates/overstates");
+
+  // 5. exact agreement when the shard quantiles coincide, despite different shapes and sizes
+  var xs = [];
+  for (var j = 1; j <= 20; j++) xs.push(j);
+  var ys = [];
+  for (var k = 0; k < 37; k++) ys.push(2);
+  ys.push(19); ys.push(20); ys.push(500);
+  var r3 = analyse([{label:"Shard A", text:xs.join(" ")}, {label:"Shard B", text:ys.join(" ")}], 0.95);
+  near("exact agreement: shard quantiles match to 1e-12", r3.per[0].q - r3.per[1].q, 0, 1e-12);
+  near("exact agreement: unweighted error is zero", r3.errU, 0, 1e-12);
+  truthy("exact agreement: ratio is suppressed, not divided by zero", r3.ratio === null);
+  truthy("exact agreement: suppression is explained in words", r3.ratioNote.length > 0);
+  same("exact agreement: direction word is 'is exact'", direction(0), "is exact");
+
+  // 6. parser, all four refusal paths plus the legal ones
+  var pOk = parseShard("40, 42\t44\n46;48", "Shard A");
+  truthy("parser: commas, tabs, newlines and semicolons all split", pOk.ok === true && pOk.values.join(",") === "40,42,44,46,48");
+  var pBad = parseShard("1 abc 3", "Shard B");
+  same("parser refusal names the shard, index and token", pBad.message, "Shard B, token 2: 'abc' is not a number.");
+  truthy("parser refuses hexadecimal rather than coercing it", parseShard("1 0x10", "Shard A").ok === false);
+  truthy("parser refuses the token NaN", parseShard("1 NaN", "Shard A").ok === false);
+  truthy("parser refuses the token Infinity", parseShard("1 Infinity", "Shard A").ok === false);
+  var pNeg = parseShard("-5 0 3.5e2 .25", "Shard A");
+  truthy("parser accepts negative, zero, exponent and leading-dot values",
+    pNeg.ok === true && pNeg.values.join(",") === "-5,0,350,0.25");
+
+  // 7. detector positive controls. Each of these MUST trip.
+  var dOne = analyse([{label:"Shard A", text:"1 2 3"}, {label:"Shard B", text:"   "}], 0.95);
+  same("detector: one shard of content is refused by name", dOne.message, "One shard is not a pooling question. Add a second shard.");
+  var dIdle = analyse([{label:"Shard A", text:""}, {label:"Shard B", text:""}], 0.95);
+  same("detector: an empty page asks for input", dIdle.message, "Paste at least two shards of raw samples.");
+  var dEmpty = analyse([{label:"Shard A", text:"1 2"}, {label:"Shard B", text:"3 4"}, {label:"Shard C", text:" "}], 0.95);
+  same("detector: a blank third shard is named", dEmpty.message, "Shard C is empty. Paste samples into it or remove it.");
+  same("detector: p above 1 is refused", validateP(1.5).message, "p must be between 0 and 1.");
+  same("detector: p below 0 is refused", validateP(-0.1).message, "p must be between 0 and 1.");
+  same("detector: a non-numeric p is refused", validateP(Number.NaN).message, "p must be between 0 and 1.");
+  truthy("detector: the sample cap trips when exceeded", checkSampleCap(11, 10).ok === false);
+  var dCap = analyse([{label:"Shard A", text:"1 2 3"}, {label:"Shard B", text:"4 5 6"}], 0.95, 4);
+  truthy("detector: analyse honours the cap and refuses", dCap.ok === false && dCap.message.indexOf("Too many samples") === 0);
+
+  // 8. guards
+  var rZero = analyse([{label:"Shard A", text:"0 0 0 0"}, {label:"Shard B", text:"0 0 0 0"}], 0.95);
+  truthy("guard: an all-zero pool switches to absolute differences", rZero.ok === true && rZero.relative === false);
+  near("guard: absolute difference on an all-zero pool is zero", rZero.errU, 0, 1e-12);
+  var rSingle = analyse([{label:"Shard A", text:"1 2 3 4"}, {label:"Shard B", text:"900"}], 0.95);
+  same("guard: a one-sample shard is flagged by label", rSingle.singles.join(","), "Shard B");
+  near("guard: a one-sample shard's quantile is that sample", rSingle.per[1].q, 900, 1e-12);
+
+  // 9. formatting and speech
+  same("format: fmtSigned always carries an explicit sign", fmtSigned(41.0331) + " " + fmtSigned(-41.0331), "+41.03 -41.03");
+  same("format: a signed error is readable aloud", speakSigned(-41.03, "percent"), "minus 41.03 percent");
+  same("format: a positive error is readable aloud", speakSigned(119.09, "percent"), "plus 119.09 percent");
+  same("format: empty values render as an em space, not NaN", fmtNum(null), EMSPACE);
+  same("format: the quantile label follows p", pLabel(0.95) + " " + pLabel(0.5) + " " + pLabel(0.999), "p95 p50 p99.9");
+  same("format: shard names run past Z", shardName(0) + " " + shardName(25) + " " + shardName(26), "Shard A Shard Z Shard AA");
+
+  // 10. verdict wording is chosen at run time, never hardcoded
+  truthy("verdict: receipt 1 reports the correction as further from the truth",
+    verdictText(r1).indexOf("1.99 times further from the truth") > -1);
+  truthy("verdict: receipt 2 reports the correction as closer, because it is",
+    verdictText(r2).indexOf("as far from the truth") > -1);
+
+  // 11. the limit of the exact-agreement argument. Identical shard quantiles do
+  // NOT force agreement with the pooled type 7 quantile. Hand checkable: both
+  // shards have five samples, so h = 4 x 0.9 = 3.6 and each p90 is
+  // xs[3] + 0.6 x (xs[4] - xs[3]) = 3 + 0.6 = 3.6. The pooled sample is
+  // 0 1 2 2 3 3 3 3 4 4, so h = 9 x 0.9 = 8.1 and the pooled p90 is
+  // xs[8] + 0.1 x (xs[9] - xs[8]) = 4 + 0 = 4.
+  var rz = analyse([{label:"Shard A", text:"0 1 3 3 4"}, {label:"Shard B", text:"2 2 3 3 4"}], 0.9);
+  near("zero spread counterexample: both shard p90 are 3.60", rz.per[0].q - rz.per[1].q, 0, 1e-12);
+  near("zero spread counterexample: spread is exactly zero", rz.spread, 0, 0);
+  near("zero spread counterexample: pooled p90 is 4.00, not 3.60", rz.pooled, 4, 1e-12);
+  same("zero spread counterexample: zero spread still costs -10.00 percent", fmtSigned(rz.errU), "-10.00");
+
+  // 12. the headline verdict line itself. These strings are what the page prints
+  // first, so they get fixtures rather than being inferred from the numbers.
+  var hOk = homogeneity(4.99, true);
+  same("homogeneity: inside the band reports ok", hOk.level + "|" + hOk.text, "ok|the naive answer is fine here");
+  same("homogeneity: the band caption names its unit", hOk.detail, "the unweighted mean is off by +4.99 percent, under the 5 percent band");
+  var hWarn = homogeneity(-5.01, true);
+  same("homogeneity: outside the band reports warn", hWarn.level + "|" + hWarn.text, "warn|the naive answer is off by -5.01 percent");
+  same("homogeneity: the warn detail carries the direction word", hWarn.detail, "the unweighted mean of the shard quantiles understates the pooled quantile");
+  var hAbs = homogeneity(4.75, false);
+  same("homogeneity: a zero pooled quantile is never captioned fine", hAbs.level + "|" + hAbs.text, "warn|percentage error is undefined here, because the pooled quantile is exactly zero");
+  truthy("homogeneity: the absolute branch never claims a percent band", hAbs.detail.indexOf("percent band") === -1 && hAbs.detail.indexOf("+4.75 in your unit") > -1);
+  var hNan = homogeneity(Number.NaN, true);
+  same("homogeneity: a non-finite error refuses to judge", hNan.level + "|" + hNan.text, "warn|the error could not be computed on this input");
+  var rAbs = analyse([{label:"Shard A", text:"-4 -2 0"}, {label:"Shard B", text:"0 0 0"}], 0.5);
+  truthy("homogeneity: an all-zero pooled quantile reaches the warn branch end to end",
+    rAbs.ok === true && rAbs.relative === false && rAbs.homogeneity.level === "warn");
+
+  // 13. the two remaining verdict branches
+  same("verdict: a suppressed ratio is explained, not skipped",
+    verdictText({ratio:null}), "The unweighted mean of the shard quantiles is exact here, so the traffic-weighted correction has nothing to correct.");
+  same("verdict: a ratio inside the dead band says so",
+    verdictText({ratio:1.0}), "Both estimators are about equally far from the truth on this input.");
+  same("verdict: a non-finite ratio is refused, not averaged away",
+    verdictText({ratio:Number.NaN}), "The ratio of the two errors is not a finite number on this input, so no comparison is offered.");
+  same("direction: a non-finite error has no direction word", direction(Number.NaN), "cannot be determined");
+
+  // 14. extreme magnitudes: the representable ones answer, the rest fail closed.
+  // Two shards of 1e308 have a mean of 1e308, which is representable. Summing
+  // first would overflow it to Infinity, so this fixture pins the running mean.
+  var big = analyse([{label:"Shard A", text:"1e308 1e308"}, {label:"Shard B", text:"1e308 1e308"}], 0.95);
+  truthy("magnitude: a representable mean of 1e308 values is computed, not overflowed",
+    big.ok === true && big.unweighted === 1e308 && big.errU === 0);
+  var ovf = analyse([{label:"Shard A", text:"1e-300 1e-300"}, {label:"Shard B", text:"1e308 1e308"}], 0);
+  truthy("magnitude: a percentage error that leaves double precision is refused, not blanked",
+    ovf.ok === false && ovf.message.indexOf("leaves double precision") > -1);
+  var nanq = analyse([{label:"Shard A", text:"-1.7e308 1.7e308"}, {label:"Shard B", text:"-1.7e308 1.7e308"}], 0);
+  truthy("magnitude: a NaN quantile from an infinite range is refused, not called exact", nanq.ok === false);
+  same("parser: an exponent that overflows is named as not finite",
+    parseShard("1 1e999", "Shard A").message, "Shard A, token 2: '1e999' is not a finite number.");
+
+  // 15. the character cap, exercised through the same injectable path as the sample cap
+  var dChars = analyse([{label:"Shard A", text:"1 2 3"}, {label:"Shard B", text:"4 5 6"}], 0.95, undefined, 4);
+  truthy("detector: the character cap refuses before parsing",
+    dChars.ok === false && dChars.message === "Too many samples to sort in the browser. Trim the input.");
+
+  // 16. shard ids are never reused, so no two labels can point at one textarea
+  var alloc = makeIdAllocator("shard-");
+  var live = [alloc(), alloc(), alloc(), alloc()];
+  same("ids: four shards get four ids", live.join(","), "shard-0,shard-1,shard-2,shard-3");
+  live.splice(2, 1);
+  live.push(alloc());
+  same("ids: adding after removing Shard C does not reuse an id", live.join(","), "shard-0,shard-1,shard-3,shard-4");
+  var uniq = {};
+  var dup = false;
+  for (var u = 0; u < live.length; u++){ if (uniq[live[u]]) dup = true; uniq[live[u]] = 1; }
+  truthy("ids: the surviving id set has no duplicates", dup === false);
+
+  // 17. a NEGATIVE pooled quantile. Negative samples are legal, so the percentage
+  // is taken against |pooled| and the direction word must follow the sign of
+  // (estimate - pooled), not the sign of the reference. Hand checkable at p = 0.95:
+  // shard A is -100 -100 and shard B is -1 -1, so each shard p95 is its constant.
+  // The pooled sample is -100 -100 -1 -1, h = 3 x 0.95 = 2.85, and the pooled p95
+  // is xs[2] + 0.85 x (xs[3] - xs[2]) = -1. Both means are -50.5, which is BELOW
+  // -1, so the error is 100 x (-50.5 - -1) / 1 = -4950.00 percent, understating.
+  var rn1 = analyse([{label:"Shard A", text:"-100 -100"}, {label:"Shard B", text:"-1 -1"}], 0.95);
+  truthy("negative pooled: analyses cleanly as a percentage", rn1.ok === true && rn1.relative === true);
+  near("negative pooled: pooled p95 = -1.00", rn1.pooled, -1, 1e-12);
+  near("negative pooled: unweighted mean = -50.50", rn1.unweighted, -50.5, 1e-12);
+  same("negative pooled: an estimate below the reference has a negative error", fmtSigned(rn1.errU) + " " + fmtSigned(rn1.errW), "-4950.00 -4950.00");
+  same("negative pooled: an estimate below the reference understates", rn1.dirU + "/" + rn1.dirW, "understates/understates");
+  same("negative pooled: the warn detail says understates", rn1.homogeneity.detail, "the unweighted mean of the shard quantiles understates the pooled quantile");
+  // Same shape inside the 5 percent band: -101 -101 and -100 -100 pool to a p95
+  // of -100 and average to -100.5, so the error is 100 x (-0.5) / 100 = -0.50.
+  var rn2 = analyse([{label:"Shard A", text:"-101 -101"}, {label:"Shard B", text:"-100 -100"}], 0.95);
+  same("negative pooled: the green caption carries the negative sign", rn2.homogeneity.level + "|" + rn2.homogeneity.detail, "ok|the unweighted mean is off by -0.50 percent, under the 5 percent band");
+  same("negative pooled: an in-band estimate below the reference understates", rn2.dirU, "understates");
+  // The mirror case, overstating, at p = 0.5. Shard A is -10 -10 -10 and shard B
+  // is -1 -1, so the shard medians are -10 and -1. The pooled sample is
+  // -10 -10 -10 -1 -1, h = 4 x 0.5 = 2, and the pooled median is xs[2] = -10.
+  // The unweighted mean is -5.5, ABOVE -10, so its error is 100 x 4.5 / 10 =
+  // +45.00 percent. The traffic-weighted mean is (3 x -10 + 2 x -1) / 5 = -6.4,
+  // so its error is 100 x 3.6 / 10 = +36.00 percent.
+  var rn3 = analyse([{label:"Shard A", text:"-10 -10 -10"}, {label:"Shard B", text:"-1 -1"}], 0.5);
+  near("negative pooled: pooled median = -10.00", rn3.pooled, -10, 1e-12);
+  same("negative pooled: an estimate above the reference has a positive error", fmtSigned(rn3.errU) + " " + fmtSigned(rn3.errW), "+45.00 +36.00");
+  same("negative pooled: an estimate above the reference overstates", rn3.dirU + "/" + rn3.dirW, "overstates/overstates");
+
+  // 18. POSITIVE CONTROL. This assertion is designed to fail. If it ever passes,
+  // the harness is broken and every green line above it is meaningless.
+  var controlValue = quantile7(sortAsc([1, 2, 3, 4]), 0.5);
+  cases.push({
+    name: "POSITIVE CONTROL, designed to fail: asserts q([1,2,3,4], 0.5) equals 999",
+    ok: controlValue === 999,
+    actual: String(controlValue),
+    expected: "999",
+    control: true
+  });
+
+  var passed = 0, failed = 0, control = null;
+  for (var c = 0; c < cases.length; c++){
+    if (cases[c].control){ control = cases[c]; continue; }
+    if (cases[c].ok) passed++; else failed++;
+  }
+  return {
+    cases: cases,
+    passed: passed,
+    failed: failed,
+    total: passed + failed,
+    control: control,
+    controlBehavedCorrectly: control !== null && control.ok === false
+  };
+}
+// ==== CORE END ====
+
+// ---- DOM layer ----------------------------------------------------------
+(function(){
+  var EXAMPLE_A = "40 42 44 46 48 50 52 54 56 58 60 62 64 66 68 70 72 74";
+  var EXAMPLE_B = "900 1000";
+
+  var shardsEl = document.getElementById("shards");
+  var resultsEl = document.getElementById("results");
+  var pInput = document.getElementById("p-input");
+  var unitInput = document.getElementById("unit-input");
+  var timer = null;
+
+  function el(tag, cls, text){
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined && text !== null) n.textContent = text;
+    return n;
+  }
+
+  function currentUnit(){
+    var u = (unitInput.value || "").trim();
+    return u.slice(0, 8);
+  }
+
+  function withUnit(s){
+    var u = currentUnit();
+    return u ? s + " " + u : s;
+  }
+
+  var nextShardId = makeIdAllocator("shard-");
+  function addShard(text){
+    var index = shardsEl.children.length;
+    var label = shardName(index);
+    var id = nextShardId();
+    var box = el("div", "shard");
+    var lab = el("label", null, label);
+    lab.setAttribute("for", id);
+    var hint = el("span", "hint", index === 0 ? "One shard per box. Raw samples, not summaries." : "Raw samples for this shard.");
+    var ta = document.createElement("textarea");
+    ta.id = id;
+    ta.value = text || "";
+    ta.setAttribute("spellcheck", "false");
+    ta.setAttribute("aria-describedby", id + "-hint");
+    hint.id = id + "-hint";
+    ta.addEventListener("input", schedule);
+    ta.addEventListener("dragover", function(ev){ ev.preventDefault(); ta.classList.add("drop"); });
+    ta.addEventListener("dragleave", function(){ ta.classList.remove("drop"); });
+    ta.addEventListener("drop", function(ev){
+      ev.preventDefault();
+      ta.classList.remove("drop");
+      var f = ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0];
+      if (!f) return;
+      // Check the size before reading, so a huge file is refused by name instead
+      // of being materialised into the textarea and only then hitting the cap.
+      if (typeof f.size === "number" && f.size > MAX_CHARS){
+        renderMessage("That file is " + (f.size / 1000000).toFixed(1) + " MB. The cap is " + (MAX_CHARS / 1000000) + " MB. Trim it and drop again.", "error");
+        return;
+      }
+      f.text().then(function(t){ ta.value = t; recompute(); }).catch(function(){
+        renderMessage("That file could not be read. Paste the samples into the box instead.", "error");
+      });
+    });
+    box.appendChild(lab);
+    box.appendChild(hint);
+    box.appendChild(ta);
+    if (index >= 2){
+      var rm = el("button", null, "Remove " + label);
+      rm.type = "button";
+      rm.addEventListener("click", function(){ box.remove(); relabel(); recompute(); });
+      box.appendChild(rm);
+    }
+    shardsEl.appendChild(box);
+  }
+
+  function relabel(){
+    var boxes = shardsEl.children;
+    for (var i = 0; i < boxes.length; i++){
+      var label = shardName(i);
+      var lab = boxes[i].querySelector("label");
+      var btn = boxes[i].querySelector("button");
+      if (lab) lab.textContent = label;
+      if (btn) btn.textContent = "Remove " + label;
+    }
+  }
+
+  function readShards(){
+    var out = [];
+    var boxes = shardsEl.children;
+    for (var i = 0; i < boxes.length; i++){
+      var ta = boxes[i].querySelector("textarea");
+      out.push({label: shardName(i), text: ta ? ta.value : ""});
+    }
+    return out;
+  }
+
+  function schedule(){
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(recompute, 200);
+  }
+
+  function clearNode(n){
+    while (n.firstChild) n.removeChild(n.firstChild);
+  }
+
+  function renderMessage(text, kind){
+    clearNode(resultsEl);
+    var box = el("div", kind === "idle" ? "verdict" : "err-box");
+    if (kind === "idle"){
+      box.appendChild(el("strong", "tone-info", text));
+      box.appendChild(el("p", "note", "Nothing is computed until at least two shards hold samples."));
+    } else {
+      box.textContent = text;
+      box.setAttribute("role", "status");
+    }
+    resultsEl.appendChild(box);
+    // With no usable input every result cell holds an em space placeholder.
+    // It never shows 0, NaN or a negative infinity that the user could mistake
+    // for an answer.
+    resultsEl.appendChild(skeletonTable());
+  }
+
+  function skeletonTable(){
+    var qname = pLabel(Number(pInput.value));
+    if (!Number.isFinite(Number(pInput.value))) qname = "quantile";
+    var wrap = el("div", "tablewrap");
+    var t = document.createElement("table");
+    t.appendChild(el("caption", null, "The three estimators of the fleet " + qname + ", awaiting samples"));
+    var thead = document.createElement("thead");
+    var hr = document.createElement("tr");
+    ["Estimator", "Value", "Signed error vs pooled", "Reads as"].forEach(function(h){
+      var th = el("th", null, h);
+      th.setAttribute("scope", "col");
+      hr.appendChild(th);
+    });
+    thead.appendChild(hr);
+    t.appendChild(thead);
+    var tb = document.createElement("tbody");
+    ["Pooled " + qname + " on all samples",
+     "Unweighted mean of shard " + qname + " values",
+     "Traffic-weighted mean of shard " + qname + " values"].forEach(function(name){
+      var tr = document.createElement("tr");
+      var th = el("th", null, name);
+      th.setAttribute("scope", "row");
+      tr.appendChild(th);
+      for (var c = 0; c < 3; c++){
+        var td = el("td", "plain", EMSPACE);
+        td.setAttribute("aria-label", "no value yet");
+        tr.appendChild(td);
+      }
+      tb.appendChild(tr);
+    });
+    t.appendChild(tb);
+    wrap.appendChild(t);
+    return wrap;
+  }
+
+  function estimatorRow(name, valueText, valueSpeech, errText, errSpeech, readsAs, isReference){
+    var tr = document.createElement("tr");
+    if (isReference) tr.className = "reference";
+    var th = el("th", null, name);
+    th.setAttribute("scope", "row");
+    tr.appendChild(th);
+    var tdV = el("td", "n", valueText);
+    tdV.setAttribute("aria-label", valueSpeech);
+    tr.appendChild(tdV);
+    var tdE = el("td", "n", errText);
+    if (errSpeech) tdE.setAttribute("aria-label", errSpeech);
+    tr.appendChild(tdE);
+    tr.appendChild(el("td", null, readsAs));
+    return tr;
+  }
+
+  function render(res){
+    clearNode(resultsEl);
+    var qname = pLabel(res.p);
+    var unitWord = res.relative ? "percent" : (currentUnit() || "units");
+
+    var verdict = el("div", "verdict");
+    var strong = el("strong", "tone-" + (res.homogeneity.level === "ok" ? "ok" : "warn"));
+    var g = el("span", "glyph", res.homogeneity.glyph);
+    g.setAttribute("aria-hidden", "true");
+    strong.appendChild(g);
+    strong.appendChild(document.createTextNode(verdictText(res)));
+    verdict.appendChild(strong);
+    var hp = el("p", null, res.homogeneity.text + ". " + res.homogeneity.detail + ".");
+    verdict.appendChild(hp);
+    if (res.ratioNote) verdict.appendChild(el("p", "note", res.ratioNote.charAt(0).toUpperCase() + res.ratioNote.slice(1) + "."));
+    resultsEl.appendChild(verdict);
+
+    var stats = el("div", "stats");
+    function stat(k, v, speech, tone){
+      var s = el("div", "stat");
+      s.appendChild(el("span", "k", k));
+      var vv = el("span", "v" + (tone ? " tone-" + tone : ""), v);
+      if (speech) vv.setAttribute("aria-label", speech);
+      s.appendChild(vv);
+      return s;
+    }
+    stats.appendChild(stat("Pooled " + qname + ", the reference", withUnit(fmtNum(res.pooled)), null, null));
+    stats.appendChild(stat("Spread of shard " + qname + " values", withUnit(fmtNum(res.spread)), null, null));
+    stats.appendChild(stat("Samples pooled", String(res.totalN), null, null));
+    stats.appendChild(stat("Shards", String(res.per.length), null, null));
+    resultsEl.appendChild(stats);
+    resultsEl.appendChild(el("p", "note", "Zero spread means every shard reported the same quantile. For a population quantile that would force the mean of the shard quantiles to be exact; for the interpolated type 7 quantile computed here it does not, so read the signed error below rather than the spread. The self test ships a zero-spread case whose error is -10.00 percent."));
+
+    var wrap1 = el("div", "tablewrap");
+    var t1 = document.createElement("table");
+    t1.appendChild(el("caption", null, "The three estimators of the fleet " + qname + ", and the signed error of each against the pooled value"));
+    var thead = document.createElement("thead");
+    var hr = document.createElement("tr");
+    ["Estimator", "Value", "Signed error vs pooled", "Reads as"].forEach(function(h){
+      var th = el("th", null, h);
+      th.setAttribute("scope", "col");
+      hr.appendChild(th);
+    });
+    thead.appendChild(hr);
+    t1.appendChild(thead);
+    var tb = document.createElement("tbody");
+    tb.appendChild(estimatorRow(
+      "Pooled " + qname + " on all samples",
+      withUnit(fmtNum(res.pooled)), fmtNum(res.pooled) + " " + (currentUnit() || "units"),
+      "0.00", "zero, this is the reference",
+      "the reference", true));
+    tb.appendChild(estimatorRow(
+      "Unweighted mean of shard " + qname + " values",
+      withUnit(fmtNum(res.unweighted)), fmtNum(res.unweighted) + " " + (currentUnit() || "units"),
+      fmtSigned(res.errU) + (res.relative ? " percent" : ""), speakSigned(res.errU, unitWord),
+      res.dirU, false));
+    tb.appendChild(estimatorRow(
+      "Traffic-weighted mean of shard " + qname + " values",
+      withUnit(fmtNum(res.weighted)), fmtNum(res.weighted) + " " + (currentUnit() || "units"),
+      fmtSigned(res.errW) + (res.relative ? " percent" : ""), speakSigned(res.errW, unitWord),
+      res.dirW, false));
+    t1.appendChild(tb);
+    wrap1.appendChild(t1);
+    resultsEl.appendChild(wrap1);
+
+    if (!res.relative){
+      resultsEl.appendChild(el("p", "note", "The pooled value is exactly zero, so percentage error is undefined. Errors above are plain differences in your unit, not percentages."));
+    }
+
+    var wrap2 = el("div", "tablewrap");
+    var t2 = document.createElement("table");
+    t2.appendChild(el("caption", null, "Per shard"));
+    var thead2 = document.createElement("thead");
+    var hr2 = document.createElement("tr");
+    ["Shard", "Samples", "Traffic share", qname].forEach(function(h){
+      var th = el("th", null, h);
+      th.setAttribute("scope", "col");
+      hr2.appendChild(th);
+    });
+    thead2.appendChild(hr2);
+    t2.appendChild(thead2);
+    var tb2 = document.createElement("tbody");
+    res.per.forEach(function(s){
+      var tr = document.createElement("tr");
+      var th = el("th", null, s.label);
+      th.setAttribute("scope", "row");
+      tr.appendChild(th);
+      tr.appendChild(el("td", "plain", String(s.n)));
+      tr.appendChild(el("td", "plain", (s.share * 100).toFixed(2) + " percent"));
+      tr.appendChild(el("td", "n", withUnit(fmtNum(s.q))));
+      tb2.appendChild(tr);
+    });
+    t2.appendChild(tb2);
+    wrap2.appendChild(t2);
+    resultsEl.appendChild(wrap2);
+
+    var notes = el("ul", "notes");
+    if (res.singles.length){
+      notes.appendChild(el("li", null, res.singles.join(" and ") + (res.singles.length === 1 ? " has" : " have") + " one sample, so the " + qname + " is that sample. Treat the result as indicative."));
+    }
+    notes.appendChild(el("li", null, "The unweighted mean of the shard " + qname + " values " + res.dirU + " the pooled " + qname + " by " + fmtSigned(res.errU) + (res.relative ? " percent" : " in your unit") + "."));
+    notes.appendChild(el("li", null, "The traffic-weighted mean " + res.dirW + " it by " + fmtSigned(res.errW) + (res.relative ? " percent" : " in your unit") + "."));
+    notes.appendChild(el("li", null, "The only claim on this page is the signed error between these three numbers on the samples you pasted. It is not a claim that the pooled " + qname + " printed here is the true " + qname + " of the underlying system."));
+    resultsEl.appendChild(notes);
+  }
+
+  function recompute(){
+    var pRaw = pInput.value;
+    var p = pRaw === "" ? Number.NaN : Number(pRaw);
+    var res = analyse(readShards(), p);
+    if (res.ok) render(res);
+    else renderMessage(res.message, res.kind === "idle" ? "idle" : "error");
+  }
+
+  function loadExample(){
+    clearNode(shardsEl);
+    addShard(EXAMPLE_A);
+    addShard(EXAMPLE_B);
+    pInput.value = "0.95";
+    unitInput.value = "ms";
+    recompute();
+  }
+
+  document.getElementById("add-shard").addEventListener("click", function(){
+    addShard("");
+    recompute();
+  });
+  document.getElementById("clear-all").addEventListener("click", function(){
+    clearNode(shardsEl);
+    addShard("");
+    addShard("");
+    recompute();
+    var first = shardsEl.querySelector("textarea");
+    if (first) first.focus();
+  });
+  document.getElementById("load-example").addEventListener("click", loadExample);
+  pInput.addEventListener("input", schedule);
+  unitInput.addEventListener("input", schedule);
+  var quick = document.querySelectorAll("button[data-p]");
+  for (var i = 0; i < quick.length; i++){
+    quick[i].addEventListener("click", function(ev){
+      pInput.value = ev.currentTarget.getAttribute("data-p");
+      recompute();
+    });
+  }
+
+  document.getElementById("run-selftest").addEventListener("click", function(){
+    var out = document.getElementById("selftest-out");
+    clearNode(out);
+    var r = runSelfTest();
+    var head = el("div", "verdict");
+    var line = el("strong", "tone-" + (r.failed === 0 && r.controlBehavedCorrectly ? "ok" : "err"));
+    var summary;
+    if (!r.controlBehavedCorrectly){
+      summary = "[!] SELF TEST HARNESS BROKEN: the positive control did not fail. Trust nothing below.";
+    } else if (r.failed === 0){
+      summary = "[ok] " + r.passed + " of " + r.total + " assertions passed, and the positive control failed as designed.";
+    } else {
+      summary = "[x] " + r.failed + " of " + r.total + " assertions FAILED.";
+    }
+    line.textContent = summary;
+    head.appendChild(line);
+    out.appendChild(head);
+
+    var ul = el("ul", "st-list");
+    r.cases.forEach(function(c){
+      var li = document.createElement("li");
+      var tone, mark;
+      if (c.control){
+        tone = c.ok ? "err" : "warn";
+        mark = c.ok ? "[BROKEN] " : "[failed as designed] ";
+      } else {
+        tone = c.ok ? "ok" : "err";
+        mark = c.ok ? "[pass] " : "[FAIL] ";
+      }
+      var span = el("span", "tone-" + tone, mark);
+      li.appendChild(span);
+      li.appendChild(document.createTextNode(c.name));
+      if (!c.ok && !c.control){
+        li.appendChild(document.createTextNode("  expected " + c.expected + ", got " + c.actual));
+      }
+      if (c.control){
+        li.appendChild(document.createTextNode("  expected " + c.expected + ", got " + c.actual));
+      }
+      ul.appendChild(li);
+    });
+    out.appendChild(ul);
+  });
+
+  loadExample();
+})();
+</script>
+</body>
+</html>
