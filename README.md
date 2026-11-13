@@ -109,7 +109,7 @@ There is no build. `index.html` is one self-contained file with inline CSS and J
 
 ## License
 
-MIT. Copyright (c) 2026 0xelitesystem. See `LICENSE`.
+MIT. Copyright (c) 2026 RBL Industries LLC. See `LICENSE`.
 
 ## Related
 
