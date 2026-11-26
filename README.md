@@ -116,3 +116,7 @@ MIT. Copyright (c) 2026 RBL Industries LLC. See `LICENSE`.
 - https://github.com/0xelitesystem/eval-significance-calculator
 - https://github.com/0xelitesystem/embedding-similarity-calibrator
 - https://github.com/0xelitesystem/logging-and-observability-basics-reference
+
+## More
+
+Part of a catalog of single-file browser tools and plain-language references, all MIT licensed and dependency-free: [0xelitesystem.github.io](https://0xelitesystem.github.io/). Built by [elitesystem.ai](https://elitesystem.ai).
